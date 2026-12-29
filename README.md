@@ -28,6 +28,7 @@ and then every stage runs in four phases:
 | 6 Passwords | Why MD5 falls and a salted slow hash holds. |
 | 7 Guard the key | Where the key lives decides what "encrypted" is worth. |
 | 8 Quantum | Which of today's protections need replacing, and by when. |
+| Attacker network | A simulated ward network: an unknown laptop tries to read and change the record while you switch three defences on and off. |
 
 ## Three ways to run it
 
@@ -40,7 +41,7 @@ and then every stage runs in four phases:
 
 ### 2. The interactive demo
 Open `docs/index.html` in Edge, Chrome or Firefox. No internet or install needed.
-Nine tabs plus an audit exercise; the cryptography runs in the browser.
+Ten tabs plus an audit exercise; the cryptography runs in the browser. The attacker network is a simulation: no real traffic is sent, and it contains no attack tooling.
 To publish it as a web page, enable **Settings -> Pages -> Source: GitHub Actions**
 once (Pages on a private repo needs a paid GitHub plan).
 
