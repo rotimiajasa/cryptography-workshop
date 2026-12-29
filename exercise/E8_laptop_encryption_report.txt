@@ -1,0 +1,12 @@
+FICTIONAL TRAINING EVIDENCE   Harrowdale Teaching Hospitals   Captured 29 December 2026
+--------------------------------------------------------------------------------------
+E8  Laptop encryption report
+Source: Device management export, reconciled by the auditor to the asset register
+
+Laptops on the asset register                         1,180
+Laptops in device management                          1,180
+Full-disk encryption on (BitLocker, XTS-AES 256)      1,180
+Recovery keys held centrally                          1,180
+Auditor's sample: devices inspected in person            10
+Sample agreeing to the report                            10
+Recovery key access                     6 named staff, every use logged

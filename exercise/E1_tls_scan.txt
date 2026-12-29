@@ -1,0 +1,49 @@
+FICTIONAL TRAINING EVIDENCE   Harrowdale Teaching Hospitals   Captured 29 December 2026
+--------------------------------------------------------------------------------------
+E1  TLS scan
+Source: Auditor's own scan of five endpoints that carry patient data
+
+epr-portal.harrowdale.example
+  accepts        TLS 1.2, TLS 1.3
+  best cipher    TLS_AES_256_GCM_SHA384
+  issued to      epr-portal.harrowdale.example
+  issued by      Harrowdale Training Root CA
+  valid          Dec  9 02:02:13 2026 GMT  to  Mar  9 02:02:13 2027 GMT
+  key, signature id-ecPublicKey 256 bit, ecdsa-with-SHA256
+  trust check    0 (ok)
+
+gp-gateway.harrowdale.example
+  accepts        TLS 1.2, TLS 1.3
+  best cipher    TLS_AES_256_GCM_SHA384
+  issued to      gp-gateway.harrowdale.example
+  issued by      Harrowdale Training Root CA
+  valid          Sep 11 02:02:13 2026 GMT  to  Dec 10 02:02:13 2026 GMT
+  key, signature id-ecPublicKey 256 bit, ecdsa-with-SHA256
+  trust check    10 (certificate has expired)
+
+pathology.harrowdale.example
+  accepts        TLS 1.0, TLS 1.1
+  best cipher    ECDHE-RSA-AES256-SHA
+  issued to      pathology.harrowdale.example
+  issued by      Harrowdale Training Root CA
+  valid          Nov 29 02:02:13 2026 GMT  to  May 28 02:02:13 2027 GMT
+  key, signature rsaEncryption 2048 bit, ecdsa-with-SHA256
+  trust check    0 (ok)
+
+imaging.harrowdale.example
+  accepts        TLS 1.2
+  best cipher    ECDHE-RSA-AES256-GCM-SHA384
+  issued to      imaging-old.harrowdale.example
+  issued by      Harrowdale Training Root CA
+  valid          Nov 29 02:02:13 2026 GMT  to  May 28 02:02:13 2027 GMT
+  key, signature rsaEncryption 2048 bit, ecdsa-with-SHA256
+  trust check    62 (hostname mismatch)
+
+supplier-api.harrowdale.example
+  accepts        TLS 1.0, TLS 1.1, TLS 1.2, TLS 1.3
+  best cipher    TLS_AES_256_GCM_SHA384
+  issued to      supplier-api.harrowdale.example
+  issued by      supplier-api.harrowdale.example
+  valid          Dec 29 02:02:13 2026 GMT  to  Dec 26 02:02:13 2036 GMT
+  key, signature rsaEncryption 1024 bit, sha1WithRSAEncryption
+  trust check    18 (self-signed certificate)

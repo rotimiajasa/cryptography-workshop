@@ -1,0 +1,12 @@
+FICTIONAL TRAINING EVIDENCE   Harrowdale Teaching Hospitals   Captured 29 December 2026
+--------------------------------------------------------------------------------------
+E6  File transfer integrity log
+Source: Pathology results feed, November 2026
+
+Files received                  412
+SHA-256 checksum matched        412
+SHA-256 checksum failed           0
+Checksum file location          same folder as the results file
+Checksum file written by        svc-path-feed (same account that writes the results)
+Digital signature               not used
+Management comment              "100% integrity assurance achieved"

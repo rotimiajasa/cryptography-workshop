@@ -1,0 +1,286 @@
+
+
+================  STAGE 0  What cryptography is  ================
+
+WHAT IT IS. Cryptography is maths that gives three things an auditor keeps asking about:
+  confidentiality (only the right people can read it),
+  integrity (you can tell if it was changed),
+  authenticity (you can tell who it came from).
+Everything later is built from three primitives. Here is the smallest honest demonstration of each.
+
+PROOF. Confidentiality: the same record, locked with a key. Readable, then not.
+$ head -c 60 discharge.txt; echo; echo '  --- locked with AES-256 ---'; python3 aesgcm.py newkey k0; python3 aesgcm.py enc k0 discharge.txt d0.enc; head -c 48 d0.enc | od -An -tx1 | head -2
+DISCHARGE SUMMARY (fictional training record)
+From: Harrowda
+  --- locked with AES-256 ---
+256-bit key written to k0
+Encrypted: discharge.txt -> d0.enc
+ a2 eb c2 f6 1f fa 15 52 63 08 5a a6 00 a6 ce 0b
+ f5 f6 1a ce 10 33 0d e2 ce 61 a2 20 87 58 10 b7
+
+PROOF. Integrity: a SHA-256 fingerprint. Change one character and it changes completely.
+$ python3 -c "import hashlib;a=open('discharge.txt','rb').read();print('original ',hashlib.sha256(a).hexdigest());print('dose 8 mg',hashlib.sha256(a.replace(b'3 mg',b'8 mg')).hexdigest())"
+original  b5936fde6ce08df2f388f387aaedcd8904174bf2b2fcd244f6bbe47939c4fd3a
+dose 8 mg 15696dcc0d48f51e97f68a652fdebd4be748b8a4b9d3edb7c8a487a95a9eef21
+
+PROOF. Authenticity: only the holder of the private key can produce a signature the public key accepts.
+$ openssl ecparam -name prime256v1 -genkey -noout -out id.key; openssl ec -in id.key -pubout -out id.pub 2>/dev/null; openssl dgst -sha256 -sign id.key -out d0.sig discharge.txt; openssl dgst -sha256 -verify id.pub -signature d0.sig discharge.txt
+Verified OK
+
+The rest of the lab is these three ideas under pressure: each stage attacks one, then fixes it.
+
+
+================  STAGE 1  Confidentiality in transit  ================
+
+WHAT IT IS. The hospital sends the summary to the GP across a network. Anyone on the path (a switch, a router, public Wi-Fi) can see what crosses it.
+
+ATTACK. Sent with no protection (plain HTTP). A listener on the route copies every byte.
+$ curl -s --noproxy 127.0.0.1 --data-binary @discharge.txt http://127.0.0.1:18081/discharge
+Filed to patient record
+$ grep -a -E 'Patient|NHS|Medication' wire_http.bin
+Patient: Margaret Ellery   Born: 14/03/1951
+NHS number: 999 471 8029
+Medication: Warfarin 3 mg once daily
+
+ATTACK. Worse: the listener can change the dose in flight, and nothing complains.
+$ curl -s --noproxy 127.0.0.1 --data-binary @discharge.txt http://127.0.0.1:18081/discharge; grep Medication discharge.txt gp.txt
+Filed to patient record
+discharge.txt:Medication: Warfarin 3 mg once daily
+gp.txt:Medication: Warfarin 8 mg once daily
+
+FIX. Lock the record with AES-256-GCM before it travels. (Stage 5 adds the standard way to do this, TLS.)
+$ python3 aesgcm.py newkey data.key; python3 aesgcm.py enc data.key discharge.txt discharge.enc
+256-bit key written to data.key
+Encrypted: discharge.txt -> discharge.enc
+$ curl -s --noproxy 127.0.0.1 --data-binary @discharge.enc http://127.0.0.1:18081/discharge
+Filed to patient record
+
+PROOF. Same listener, same route. The captured bytes now contain none of the patient data.
+$ grep -a -c -E 'Ellery|Warfarin|999 471' wire_enc.bin
+0
+
+
+================  STAGE 2  Integrity, and encryption done badly  ================
+
+WHAT IT IS. Good encryption also proves the message was not altered. AES-256-GCM adds an authentication tag for this. But the mode matters as much as the key size.
+
+FIX. Lock, then unlock with the right key: identical to the original.
+$ python3 aesgcm.py dec data.key discharge.enc opened.txt && cmp discharge.txt opened.txt && echo 'Byte-for-byte identical'
+Decrypted and verified: discharge.enc -> opened.txt
+Byte-for-byte identical
+
+ATTACK. Tamper with one byte of the locked file, then try to open it.
+$ cp discharge.enc tampered.enc; python3 aesgcm.py flip tampered.enc 200; python3 aesgcm.py dec data.key tampered.enc out.txt
+Flipped one bit at byte 200 of tampered.enc
+REJECTED: authentication tag does not match. Nothing was released.
+
+ATTACK. Try the wrong key.
+$ python3 aesgcm.py newkey wrong.key; python3 aesgcm.py dec wrong.key discharge.enc out.txt
+256-bit key written to wrong.key
+REJECTED: authentication tag does not match. Nothing was released.
+
+ATTACK. AES-256 in the wrong mode (ECB) leaks patterns. 60 lab results, only two distinct encrypted blocks.
+$ openssl enc -aes-256-ecb -nosalt -nopad -K $(python3 aesgcm.py hex data.key) -in results.txt -out results.ecb; python3 aesgcm.py blocks results.ecb
+  44 times  d6381992bccd9acad5b30401a8922316
+  16 times  0abf047fa5db230707256e13f951d12d
+
+PROOF. The point: 'AES-256' is not an answer on its own. GCM hides the pattern and detects tampering; ECB does neither.
+
+
+================  STAGE 3  Agreeing a key without meeting  ================
+
+WHAT IT IS. AES needs both sides to share one secret key. The key cannot travel the same open route as the data. ECDH lets two parties derive the same secret while only public halves cross the wire.
+
+FIX. Each side keeps a private key, publishes a public one, and combines the two. Both reach the same secret.
+$ openssl ecparam -name prime256v1 -genkey -noout -out hosp.key; openssl ec -in hosp.key -pubout -out hosp.pub 2>/dev/null
+$ openssl ecparam -name prime256v1 -genkey -noout -out surg.key; openssl ec -in surg.key -pubout -out surg.pub 2>/dev/null
+$ openssl pkeyutl -derive -inkey hosp.key -peerkey surg.pub | sha256sum
+31fb1dca9d204c9e7814b3ff5e30563cf6714ab8832c8773b5088f9e90ff110b  -
+$ openssl pkeyutl -derive -inkey surg.key -peerkey hosp.pub | sha256sum
+31fb1dca9d204c9e7814b3ff5e30563cf6714ab8832c8773b5088f9e90ff110b  -
+
+ATTACK. If a listener swaps in their own public key, the hospital agrees a key with the listener instead (a machine in the middle).
+$ openssl ecparam -name prime256v1 -genkey -noout -out mal.key; openssl ec -in mal.key -pubout -out mal.pub 2>/dev/null
+$ openssl pkeyutl -derive -inkey hosp.key -peerkey mal.pub | sha256sum
+e0a0d0ed2b141e8feb61fdb60c423b5983be71e314b515323b5d05947bac5f5e  -
+$ openssl pkeyutl -derive -inkey mal.key -peerkey hosp.pub | sha256sum
+e0a0d0ed2b141e8feb61fdb60c423b5983be71e314b515323b5d05947bac5f5e  -
+
+PROOF. The maths worked perfectly and protected nothing, because nothing proved whose key it was. That gap is closed in stage 5.
+
+
+================  STAGE 4  Proving who sent it  ================
+
+WHAT IT IS. A hash detects accidental change. It does not prove authorship: anyone can compute one. A digital signature needs the sender's private key, so it proves both integrity and origin.
+
+ATTACK. A checksum stored next to the file is no defence: whoever changes the file rewrites the checksum too.
+$ sed 's/3 mg/8 mg/' discharge.txt > forged.txt; mkdir -p inbox; cp forged.txt inbox/discharge.txt; (cd inbox; sha256sum discharge.txt > discharge.sha256; sha256sum -c discharge.sha256)
+discharge.txt: OK
+
+FIX. Sign the record with the hospital's private key (from stage 0).
+$ openssl dgst -sha256 -sign id.key -out discharge.sig discharge.txt; openssl dgst -sha256 -verify id.pub -signature discharge.sig discharge.txt
+Verified OK
+
+PROOF. The forged record fails the signature check. The attacker can change the file but cannot sign it.
+$ openssl dgst -sha256 -verify id.pub -signature discharge.sig forged.txt
+Verification failure
+
+
+================  STAGE 5  Proving whose key it is: certificates and TLS  ================
+
+WHAT IT IS. A certificate binds a public key to a name, vouched for by an authority both sides trust. TLS uses it so the key-agreement in stage 3 cannot be hijacked. We issue a training authority and five endpoint certificates, four flawed on purpose.
+$ python3 pki.py pki
+Issued: training root CA, epr-portal, gp-gateway, pathology, imaging, supplier-api
+
+ATTACK. The auditor's scan: try every TLS version against each endpoint and check the certificate it presents.
+$ python3 tlsscan.py pki scan.json | tee scan.txt
+epr-portal.harrowdale.example
+  accepts        TLS 1.2, TLS 1.3
+  best cipher    TLS_AES_256_GCM_SHA384
+  issued to      epr-portal.harrowdale.example
+  issued by      Harrowdale Training Root CA
+  valid          Dec  9 02:21:38 2026 GMT  to  Mar  9 02:21:38 2027 GMT
+  key, signature id-ecPublicKey 256 bit, ecdsa-with-SHA256
+  trust check    0 (ok)
+
+gp-gateway.harrowdale.example
+  accepts        TLS 1.2, TLS 1.3
+  best cipher    TLS_AES_256_GCM_SHA384
+  issued to      gp-gateway.harrowdale.example
+  issued by      Harrowdale Training Root CA
+  valid          Sep 11 02:21:38 2026 GMT  to  Dec 10 02:21:38 2026 GMT
+  key, signature id-ecPublicKey 256 bit, ecdsa-with-SHA256
+  trust check    10 (certificate has expired)
+
+pathology.harrowdale.example
+  accepts        TLS 1.0, TLS 1.1
+  best cipher    ECDHE-RSA-AES256-SHA
+  issued to      pathology.harrowdale.example
+  issued by      Harrowdale Training Root CA
+  valid          Nov 29 02:21:38 2026 GMT  to  May 28 02:21:38 2027 GMT
+  key, signature rsaEncryption 2048 bit, ecdsa-with-SHA256
+  trust check    0 (ok)
+
+imaging.harrowdale.example
+  accepts        TLS 1.2
+  best cipher    ECDHE-RSA-AES256-GCM-SHA384
+  issued to      imaging-old.harrowdale.example
+  issued by      Harrowdale Training Root CA
+  valid          Nov 29 02:21:38 2026 GMT  to  May 28 02:21:38 2027 GMT
+  key, signature rsaEncryption 2048 bit, ecdsa-with-SHA256
+  trust check    62 (hostname mismatch)
+
+supplier-api.harrowdale.example
+  accepts        TLS 1.0, TLS 1.1, TLS 1.2, TLS 1.3
+  best cipher    TLS_AES_256_GCM_SHA384
+  issued to      supplier-api.harrowdale.example
+  issued by      supplier-api.harrowdale.example
+  valid          Dec 29 02:21:39 2026 GMT  to  Dec 26 02:21:39 2036 GMT
+  key, signature rsaEncryption 1024 bit, sha1WithRSAEncryption
+  trust check    18 (self-signed certificate)
+
+
+FIX. Use the one sound endpoint (epr-portal) and send the record over TLS, past the same listener as stage 1.
+$ curl -s --noproxy '*' --cacert pki/root-ca.crt --resolve epr-portal.harrowdale.example:18481:127.0.0.1 --data-binary @discharge.txt https://epr-portal.harrowdale.example:18481/
+Filed to patient record
+
+PROOF. The listener captured only TLS handshake and ciphertext: no patient data. The GP received it unchanged.
+$ grep -a -c -E 'Warfarin|Ellery|999 471' wire_tls.bin; cmp discharge.txt gp_tls.txt && echo 'Received byte-for-byte'
+0
+Received byte-for-byte
+
+ATTACK. An expired certificate (gp-gateway) is refused by default...
+$ curl -sS --noproxy '*' --cacert pki/root-ca.crt --resolve gp-gateway.harrowdale.example:18480:127.0.0.1 --data-binary @discharge.txt https://gp-gateway.harrowdale.example:18480/ 2>&1 | head -1
+curl: (60) SSL certificate problem: certificate has expired
+
+ATTACK. ...until someone switches checking off. This one setting is what an auditor looks for.
+$ curl -sS --insecure --noproxy '*' --resolve gp-gateway.harrowdale.example:18480:127.0.0.1 --data-binary @discharge.txt https://gp-gateway.harrowdale.example:18480/
+Filed to patient record
+
+
+================  STAGE 6  Confidentiality at rest: passwords  ================
+
+WHAT IT IS. Nothing is travelling now. A staff password table has been copied. How it was stored decides what the thief can do with it.
+
+ATTACK. Old system: MD5, no salt. Run a list of common guesses against the fictional hashes.
+
+FIX. New system: PBKDF2-HMAC-SHA256, 600,000 rounds, a random salt per person. Run the same list again.
+$ python3 passwords.py .
+Guess list: 3,000 common patterns
+
+OLD ROTA SYSTEM: MD5, no salt
+  a.whitlock   e56f3bb5392369b6468e744ab1da078b  cracked: Summer2026!
+  b.osei       d3b8e4ad9d992497fb92da0890bf16db  cracked: Harrowdale1
+  c.lindqvist  64446a2b1aaad3a6fc3618dd5d1df9b6  not in guess list
+  d.marsh      42f749ade7f9e195bf475f37a44cafcb  cracked: Password123
+  e.fenwick    c02c8de4ecc50f3f2a4d9039ddc4f072  cracked: Welcome2026
+  f.adeyemi    573df832675c33af989399f5aafafad8  cracked: Winter2025!
+  g.thorne     e56f3bb5392369b6468e744ab1da078b  cracked: Summer2026!
+  h.kaur       18631ecd2b3bba0ca233479a37d14b8d  not in guess list
+  i.bellamy    b0e5a125f3d85652fa90260a4cccdc4f  cracked: Leeds123
+  j.novak      e08500b6f96ffe3b4afa29a13463aacd  cracked: Nurse2026
+  8 of 10 recovered in 1.7 ms
+
+NEW SYSTEM: PBKDF2-HMAC-SHA256, 600,000 rounds, random salt per person
+  a.whitlock   1f931e9dd3599b26bf68ad9ba135c130...   (same password as the other, different hash)
+  g.thorne     443e33f9d72ea7c4c3ac9a747e2df996...   (same password as the other, different hash)
+  one guess takes 117 ms; the same list against all ten accounts would take 1.0 hours on this machine
+  slower by a factor of about 2,014,160
+
+PROOF. Eight of ten weak passwords fell in milliseconds against MD5; the salted, slow hash turns the same list into hours, and identical passwords no longer share a hash.
+
+
+================  STAGE 7  Guarding the key  ================
+
+WHAT IT IS. Encryption converts a data problem into a key problem. 'The backup is encrypted' is only as strong as where the key lives.
+$ mkdir -p nas/backups nas/config; python3 aesgcm.py enc data.key discharge.txt nas/backups/epr-2026-12-28.enc
+Encrypted: discharge.txt -> nas/backups/epr-2026-12-28.enc
+
+ATTACK. A thief copies the whole share. The backup is encrypted, so they look next door.
+$ grep -r key_hex nas/config | cut -c1-40
+nas/config/backup-job.yml:key_hex: af551
+$ grep key_hex nas/config/backup-job.yml | cut -d' ' -f2 | python3 aesgcm.py unhex found.key; python3 aesgcm.py dec found.key nas/backups/epr-2026-12-28.enc stolen.txt; grep Patient stolen.txt
+Key recovered from the configuration file
+Decrypted and verified: nas/backups/epr-2026-12-28.enc -> stolen.txt
+Patient: Margaret Ellery   Born: 14/03/1951
+
+FIX. Hold a master key elsewhere (a vault or HSM) that wraps the data key. Rotate the master without re-encrypting the data.
+$ python3 aesgcm.py newkey master-2026.key; python3 keywrap.py wrap master-2026.key data.key data.key.wrapped
+256-bit key written to master-2026.key
+Data key locked under master-2026.key
+$ python3 aesgcm.py newkey master-2027.key; python3 keywrap.py rotate master-2026.key master-2027.key data.key.wrapped; sha256sum nas/backups/epr-2026-12-28.enc
+256-bit key written to master-2027.key
+Data key re-locked under master-2027.key
+0d63002d0e9ab0838af434066386105903a21cc3643db638ef3d9092c1c69639  nas/backups/epr-2026-12-28.enc
+
+PROOF. The retired master can no longer release the data key; the new one can. The backup file itself never changed.
+$ python3 keywrap.py unwrap master-2026.key data.key.wrapped out.key; python3 keywrap.py unwrap master-2027.key data.key.wrapped out.key
+REJECTED: master-2026.key can no longer release the data key
+Data key released by master-2027.key
+
+
+================  STAGE 8  Preparing for quantum  ================
+
+WHAT IT IS. A future quantum computer would break the key agreement and signatures in stages 3 to 5. AES-256 and SHA-256 are expected to hold. Data copied today can be stored and opened later, so long-lived records are the ones to move first.
+
+FIX. A hybrid key exchange (X25519 + ML-KEM-768) runs today and resists both classical and quantum attack.
+$ python3 quantum.py scan.json quantum.json
+X25519 public key                32 bytes   (breakable by a large quantum computer)
+ML-KEM-768 public key          1184 bytes   (designed to resist one)
+ML-KEM-768 sealed secret       1088 bytes
+Hospital session key  b979573e97bf7330e0b650e6e22fb220...
+Surgery session key   b979573e97bf7330e0b650e6e22fb220...
+Keys match: True
+
+Estate discovery from the scan:
+  epr-portal.harrowdale.example       id-ecPublicKey 256 bit       quantum-vulnerable identity; can move to hybrid key exchange (TLS 1.3)
+  gp-gateway.harrowdale.example       id-ecPublicKey 256 bit       quantum-vulnerable identity; can move to hybrid key exchange (TLS 1.3)
+  pathology.harrowdale.example        rsaEncryption 2048 bit       quantum-vulnerable identity; no TLS 1.3, cannot adopt PQC until upgraded
+  imaging.harrowdale.example          rsaEncryption 2048 bit       quantum-vulnerable identity; no TLS 1.3, cannot adopt PQC until upgraded
+  supplier-api.harrowdale.example     rsaEncryption 1024 bit       quantum-vulnerable identity; can move to hybrid key exchange (TLS 1.3)
+
+PROOF. Both sides derived the same key. The scan also shows which endpoints cannot adopt this yet, because they lack TLS 1.3: that is the discovery work the 2028 milestone asks for.
+
+
+Lab complete. Artefacts are in /home/claude/cryptography-workshop/lab/run
+This is a teaching lab with fictional data. Do not point the scan at any real system without written permission.

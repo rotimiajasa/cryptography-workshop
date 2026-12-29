@@ -1,0 +1,12 @@
+FICTIONAL TRAINING EVIDENCE   Harrowdale Teaching Hospitals   Captured 29 December 2026
+--------------------------------------------------------------------------------------
+E2  Certificate register
+Source: Digital services certificate register, last updated 12 December 2026
+
+System         Expiry      Owner                Renewal
+epr-portal     2027-03-09  Digital Platforms    Automatic
+gp-gateway     2027-03-10  Integration Team     Manual
+pathology      2027-05-28  Pathology Systems    Manual
+imaging        2027-05-28  Radiology IT         Manual
+
+Total certificates in use: 4

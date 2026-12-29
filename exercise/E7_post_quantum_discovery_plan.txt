@@ -1,0 +1,12 @@
+FICTIONAL TRAINING EVIDENCE   Harrowdale Teaching Hospitals   Captured 29 December 2026
+--------------------------------------------------------------------------------------
+E7  Post-quantum discovery plan
+Source: Document supplied as evidence for the DSPT v9 policy requirement
+
+Title            Post-quantum cryptography plan
+Version          0.2 DRAFT
+Author           Infrastructure Manager
+Approved by      (blank)
+Scope            Public website certificates
+Discovery ends   December 2029
+Suppliers        "To be considered later"
