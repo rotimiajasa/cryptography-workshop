@@ -40,10 +40,9 @@ and then every stage runs in four phases:
   run the command-line steps below.
 
 ### 2. The interactive demo
-Open `docs/index.html` in Edge, Chrome or Firefox. No internet or install needed.
+Live at **https://rotimiajasa.github.io/cryptography-workshop/** (attacker network: add `#attack-network`). It republishes itself whenever `docs/` changes.
+Offline, open `docs/index.html` in Edge, Chrome or Firefox; no install needed.
 Ten tabs plus an audit exercise; the cryptography runs in the browser. The attacker network is a simulation: no real traffic is sent, and it contains no attack tooling.
-To publish it as a web page, enable **Settings -> Pages -> Source: GitHub Actions**
-once (Pages on a private repo needs a paid GitHub plan).
 
 ### 3. The command-line lab
 Needs Linux or WSL with OpenSSL 3, curl and Python 3.9+.
