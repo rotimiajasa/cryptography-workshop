@@ -10,3 +10,5 @@ Checked 29 December 2026. Links in the facilitator guide.
 - NCSC, Timelines for migration to post-quantum cryptography: discovery and plan by 2028, priority migrations by 2031, complete by 2035.
 - OWASP Password Storage Cheat Sheet: Argon2id preferred; PBKDF2-HMAC-SHA256 >= 600,000 rounds where FIPS applies.
 - CA/Browser Forum SC-081: public TLS certificate maximum validity 200 days (from 15 Mar 2026), 100 days (2027), 47 days (2029).
+
+Live demo: https://rotimiajasa.github.io/cryptography-workshop/
